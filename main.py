@@ -231,11 +231,33 @@ def split_full_name_spanish(full: str) -> Tuple[str, str, str, str]:
     return primer_nombre, segundo_nombre, apellido1, apellido2
 
 
+# ------------------------- Normalización de tipo de documento -------------------------
+
+def normalize_tipo_doc(val: Any) -> Any:
+    if val is None:
+        return None
+    s = str(val).strip()
+    if s == "":
+        return s
+    up = s.upper()
+    # Dejar pasar los códigos válidos tal cual
+    if up in {"CC", "CE", "TI", "RC"}:
+        return up
+    low = s.lower()
+    # Tratar "Registro civil de nacimiento" (o variantes) como RC
+    if "registro" in low and "civil" in low:
+        return "RC"
+    return "OTRA"
+
+
 def write_mappings_row(ws, ctx: Context, row: pd.Series, base_offset_rows: int):
     mappings: Dict[str, str] = ctx.cfg.get("mappings", {})
     for key_original, addr in mappings.items():
         nk = normalize_header(key_original) if ctx.cfg.get("normalize_headers", True) else key_original
         value = get_csv_value(row, ctx.header_map, nk, ctx.cfg.get("trim_values", True))
+        # Normalizar tipo de documento del postulante
+        if normalize_header("TIPO DOCUMENTO") == normalize_header(key_original):
+            value = normalize_tipo_doc(value)
         # Valor por defecto para parentesco del entrevistado si viene vacío
         if value is None and nk == normalize_header("PARENTESCO"):
             value = "POSTULANTE"
@@ -334,6 +356,10 @@ def write_familiares(ws, ctx: Context, row: pd.Series, base_offset_rows: int):
                 for offs, c in enumerate(range(start_col, min(start_col + 4, end_col + 1))):
                     coord = f"{get_column_letter(c)}{new_row}"
                     write_cell(ws, coord, pieces[offs] if offs < len(pieces) else None)
+            elif normalize_header(base_key) == normalize_header("TIPO DOC"):
+                # Normalizar tipo de documento de familiares
+                new_addr = a1_with_row(top, new_row)
+                write_cell(ws, new_addr, normalize_tipo_doc(value))
             else:
                 new_addr = a1_with_row(top, new_row)
                 write_cell(ws, new_addr, value)
