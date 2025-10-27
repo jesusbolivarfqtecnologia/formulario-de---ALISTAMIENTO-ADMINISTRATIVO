@@ -1,6 +1,6 @@
 {
   "template_path": "formato.xlsx",
-  "sheet_name": "Formato de visita Social y Clas",
+  "sheet_name": "Relación Potenciales Beneficiar",
   "output_dir": "salidas",
   "normalize_headers": true,
   "trim_values": true,
@@ -12,7 +12,8 @@
     "MUNICIPIO": "C8",
     "TIPO DE VIVIENDA": "D8",
     "DESARROLLO/ BARRIO /VEREDA": "E8",
-    "RELACIÓN DE TENENCIA CON EL PREDIO": "F8",   
+    "RELACIÓN DE TENENCIA CON EL PREDIO": "F8",
+    "MODALIDAD INTERVENCIÓN DEFINIDAD": "H8",
     "PARENTESCO": "I8",
     "NOMBRES DEL POSTULANTE ": "J8:K8",
     "APELLIDOS DEL POSTULANTE": "L8:M8",
