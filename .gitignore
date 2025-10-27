@@ -1,0 +1,4 @@
+.venv/
+*.xlsx
+salidas/
+respuestas.csv

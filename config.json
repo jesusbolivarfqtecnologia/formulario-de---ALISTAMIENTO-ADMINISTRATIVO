@@ -1,0 +1,59 @@
+{
+  "template_path": "formato.xlsx",
+  "sheet_name": "Formato de visita Social y Clas",
+  "output_dir": "salidas",
+  "normalize_headers": true,
+  "trim_values": true,
+
+  "filename_template": "{nombres_del_postulante}_{apellidos_del_postulante}_{row_index}.xlsx",
+
+  "mappings": {
+    "DEPARTAMENTO": "B8",
+    "MUNICIPIO": "C8",
+    "TIPO DE VIVIENDA": "D8",
+    "DESARROLLO/ BARRIO /VEREDA": "E8",
+    "RELACIÓN DE TENENCIA CON EL PREDIO": "F8",   
+    "PARENTESCO": "I8",
+    "NOMBRES DEL POSTULANTE ": "J8:K8",
+    "APELLIDOS DEL POSTULANTE": "L8:M8",
+    "TIPO DOCUMENTO": "N8",
+    "NÚMERO DE CÉDULA DEL POSTULANTE": "O8",
+    "TELÉFONO 1": "R8",
+    "¿SU HOGAR ESTA INSCRITO EN EL SISBÉN?": "S8"
+  },
+  "familiares": [
+    {
+      "PARENTESCO1": "I9",
+      "NOMBRES Y APELLIDOS1": "J9:M9",
+      "TIPO DOC1": "N9",
+      "NO. DOCUMENTO IDENTIDAD1": "O9",
+      "IDENTIDAD DE GENERO1": "P9",
+      "FECHA DE NACIMIENTO1": "Q9",
+      "SEGURIDAD SOCIAL1": "S9",
+
+      "PARENTESCO2": "I10",
+      "NOMBRES Y APELLIDOS2": "J10:M10",
+      "TIPO DOC2": "N10",
+      "NO. DOCUMENTO IDENTIDAD2": "O10",
+      "IDENTIDAD DE GENERO2": "P10",
+      "FECHA DE NACIMIENTO2": "Q10",
+      "SEGURIDAD SOCIAL2": "S10",
+
+      "PARENTESCO3": "I11",
+      "NOMBRES Y APELLIDOS3": "J11:M11",
+      "TIPO DOC3": "N11",
+      "NO. DOCUMENTO IDENTIDAD3": "O11",
+      "IDENTIDAD DE GENERO3": "P11",
+      "FECHA DE NACIMIENTO3": "Q11",
+      "SEGURIDAD SOCIAL3": "S11",
+
+      "PARENTESCO4": "I12",
+      "NOMBRES Y APELLIDOS4": "J12:M12",
+      "TIPO DOC4": "N12",
+      "NO. DOCUMENTO IDENTIDAD4": "O12",
+      "IDENTIDAD DE GENERO4": "P12",
+      "FECHA DE NACIMIENTO4": "Q12",
+      "SEGURIDAD SOCIAL4": "S12"    
+    }
+  ]
+}
