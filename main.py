@@ -178,6 +178,59 @@ def write_cell(ws, addr: str, value: Any):
     ws[coord].value = value
 
 
+# ------------------------- Utilidades nombres familiares -------------------------
+
+_particles = {
+    "de", "del", "la", "las", "los", "y", "van", "von", "da", "do", "dos", "das",
+    "san", "santa", "mac", "mc", "bin", "ibn"
+}
+
+
+def _join_with_particles(tokens: List[str], idx: int) -> Tuple[str, int]:
+    """Desde tokens[idx] hacia la izquierda, toma el token como núcleo del apellido y
+    añade partículas previas contiguas (e.g., 'de', 'la', 'del') formando un apellido compuesto.
+    Devuelve (apellido, nuevo_idx) donde nuevo_idx es el índice del siguiente token a la izquierda.
+    """
+    if idx < 0:
+        return "", -1
+    parts = [tokens[idx]]
+    i = idx - 1
+    while i >= 0 and tokens[i].strip().lower() in _particles:
+        parts.insert(0, tokens[i])
+        i -= 1
+    return " ".join(parts), i
+
+
+def split_full_name_spanish(full: str) -> Tuple[str, str, str, str]:
+    """Divide 'NOMBRES Y APELLIDOS' en: (primer_nombre, segundo_nombre, primer_apellido, segundo_apellido).
+    Heurística española/latam: los apellidos son los dos últimos grupos, incluyendo partículas previas.
+    Los nombres son el resto (el segundo nombre agrupa todo lo que exceda).
+    """
+    if not full or str(full).strip() == "":
+        return "", "", "", ""
+    tokens = re.split(r"\s+", str(full).strip())
+    if len(tokens) == 1:
+        return tokens[0], "", "", ""
+    if len(tokens) == 2:
+        # nombre y apellido
+        return tokens[0], "", tokens[1], ""
+
+    # Tomar apellidos desde el final incluyendo partículas
+    i = len(tokens) - 1
+    apellido2, i = _join_with_particles(tokens, i)
+    if i >= 0:
+        apellido1, i = _join_with_particles(tokens, i)
+    else:
+        apellido1 = ""
+
+    nombres = tokens[: i + 1] if i >= 0 else []
+    if not nombres:
+        return "", "", apellido1, apellido2
+    primer_nombre = nombres[0]
+    segundo_nombre = " ".join(nombres[1:]) if len(nombres) > 1 else ""
+    return primer_nombre, segundo_nombre, apellido1, apellido2
+
+
 def write_mappings_row(ws, ctx: Context, row: pd.Series, base_offset_rows: int):
     mappings: Dict[str, str] = ctx.cfg.get("mappings", {})
     for key_original, addr in mappings.items():
@@ -227,8 +280,19 @@ def write_familiares(ws, ctx: Context, row: pd.Series, base_offset_rows: int):
             for base_key, addr in mapping_i.items():
                 top = a1_topleft(addr)
                 col, r = a1_parse(top)
-                new_addr = a1_with_row(top, r + base_offset_rows)
-                write_cell(ws, new_addr, None)
+                rel = r - ctx.block.start_row
+                new_row = ctx.block.start_row + base_offset_rows + rel
+                # Si es el campo NOMBRES Y APELLIDOS con rango, limpiar las 4 columnas
+                if ":" in addr and normalize_header(base_key) == normalize_header("NOMBRES Y APELLIDOS"):
+                    start, end = addr.split(":", 1)
+                    start_col = column_index_from_string(a1_parse(start)[0])
+                    end_col = column_index_from_string(a1_parse(end)[0])
+                    for c in range(start_col, min(start_col + 4, end_col + 1)):
+                        coord = f"{get_column_letter(c)}{new_row}"
+                        write_cell(ws, coord, None)
+                else:
+                    new_addr = a1_with_row(top, new_row)
+                    write_cell(ws, new_addr, None)
 
     # Para cada i (1..N) buscado en CSV y config, escribir si hay datos significativos
     for i in sorted(grouped.keys()):
@@ -258,8 +322,21 @@ def write_familiares(ws, ctx: Context, row: pd.Series, base_offset_rows: int):
             col, r = a1_parse(top)
             rel = r - ctx.block.start_row
             new_row = ctx.block.start_row + base_offset_rows + rel
-            new_addr = a1_with_row(top, new_row)
-            write_cell(ws, new_addr, value)
+
+            # Tratamiento especial: NOMBRES Y APELLIDOS en rango J..M
+            if normalize_header(base_key) == normalize_header("NOMBRES Y APELLIDOS") and ":" in addr:
+                start, end = addr.split(":", 1)
+                start_col = column_index_from_string(a1_parse(start)[0])
+                end_col = column_index_from_string(a1_parse(end)[0])
+                first, second, sur1, sur2 = split_full_name_spanish(value or "")
+                pieces = [first, second, sur1, sur2]
+                # Escribir hasta 4 columnas dentro del rango
+                for offs, c in enumerate(range(start_col, min(start_col + 4, end_col + 1))):
+                    coord = f"{get_column_letter(c)}{new_row}"
+                    write_cell(ws, coord, pieces[offs] if offs < len(pieces) else None)
+            else:
+                new_addr = a1_with_row(top, new_row)
+                write_cell(ws, new_addr, value)
 
 
 # ------------------------- Flujo principal -------------------------
