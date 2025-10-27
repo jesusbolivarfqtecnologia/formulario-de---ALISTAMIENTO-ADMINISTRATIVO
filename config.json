@@ -8,8 +8,6 @@
   "filename_template": "{nombres_del_postulante}_{apellidos_del_postulante}_{row_index}.xlsx",
 
   "mappings": {
-    "DEPARTAMENTO": "B8",
-    "MUNICIPIO": "C8",
     "TIPO DE VIVIENDA": "D8",
     "DESARROLLO/ BARRIO /VEREDA": "E8",
     "RELACIÓN DE TENENCIA CON EL PREDIO": "F8",

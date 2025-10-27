@@ -509,6 +509,182 @@ def fill_per_file(ctx: Context, template_path: str, sheet_name: str, output_dir:
         wb.save(out_path)
 
 
+# ------------------------- Backend Excel COM (preserva validaciones) -------------------------
+
+def _get_excel_app():
+    try:
+        import win32com.client as win32  # type: ignore
+    except Exception as e:
+        raise RuntimeError("El backend 'excel' requiere pywin32. Instala con: pip install pywin32") from e
+    app = win32.Dispatch("Excel.Application")
+    try:
+        app.Visible = False
+    except Exception:
+        pass
+    try:
+        app.DisplayAlerts = False
+    except Exception:
+        pass
+    return app
+
+
+def write_cell_excel(ws, addr: str, value: Any):
+    coord = a1_topleft(addr)
+    ws.Range(coord).Value = ("" if value is None else value)
+
+
+def write_mappings_row_excel(ws, ctx: Context, row: pd.Series, base_offset_rows: int):
+    mappings: Dict[str, str] = ctx.cfg.get("mappings", {})
+    for key_original, addr in mappings.items():
+        nk = normalize_header(key_original) if ctx.cfg.get("normalize_headers", True) else key_original
+        value = get_csv_value(row, ctx.header_map, nk, ctx.cfg.get("trim_values", True))
+        # Normalizar tipo de documento del postulante
+        if normalize_header("TIPO DOCUMENTO") == normalize_header(key_original):
+            value = normalize_tipo_doc(value)
+        # Normalizar SISBÉN del postulante
+        if normalize_header(key_original) == normalize_header("¿SU HOGAR ESTA INSCRITO EN EL SISBÉN?"):
+            value = normalize_sisben_postulante(value)
+        if value is None and nk == normalize_header("PARENTESCO"):
+            value = "POSTULANTE"
+
+        top = a1_topleft(addr)
+        col, r = a1_parse(top)
+        rel = r - ctx.block.start_row
+        new_row = ctx.block.start_row + base_offset_rows + rel
+        new_addr = a1_with_row(top, new_row)
+        write_cell_excel(ws, new_addr, value)
+
+
+def write_familiares_excel(ws, ctx: Context, row: pd.Series, base_offset_rows: int):
+    fam_list: List[Dict[str, str]] = ctx.cfg.get("familiares", [])
+    if not fam_list:
+        return
+    familiares_dict: Dict[str, str] = fam_list[0]
+    grouped = group_familiares_keys(familiares_dict)
+
+    normalize = ctx.cfg.get("normalize_headers", True)
+    trim_vals = ctx.cfg.get("trim_values", True)
+
+    # Reservar y limpiar slots
+    if ctx.cfg.get("reserve_family_slots", True):
+        for i in sorted(grouped.keys()):
+            mapping_i = grouped[i]
+            for base_key, addr in mapping_i.items():
+                top = a1_topleft(addr)
+                col, r = a1_parse(top)
+                rel = r - ctx.block.start_row
+                new_row = ctx.block.start_row + base_offset_rows + rel
+                if ":" in addr and normalize_header(base_key) == normalize_header("NOMBRES Y APELLIDOS"):
+                    start, end = addr.split(":", 1)
+                    start_col = column_index_from_string(a1_parse(start)[0])
+                    end_col = column_index_from_string(a1_parse(end)[0])
+                    for c in range(start_col, min(start_col + 4, end_col + 1)):
+                        coord = f"{get_column_letter(c)}{new_row}"
+                        write_cell_excel(ws, coord, None)
+                else:
+                    new_addr = a1_with_row(top, new_row)
+                    write_cell_excel(ws, new_addr, None)
+
+    for i in sorted(grouped.keys()):
+        mapping_i = grouped[i]
+        needed_cols_norm = [
+            normalize_header(f"NOMBRES Y APELLIDOS{i}") if normalize else f"NOMBRES Y APELLIDOS{i}",
+            normalize_header(f"PARENTESCO{i}") if normalize else f"PARENTESCO{i}",
+        ]
+        has_any = False
+        for nk in needed_cols_norm:
+            v = get_csv_value(row, ctx.header_map, nk, trim_vals)
+            if pd.notna(v) and str(v).strip() != "":
+                has_any = True
+                break
+        if not has_any:
+            continue
+
+        for base_key, addr in mapping_i.items():
+            key_with_idx = f"{base_key}{i}".strip()
+            nk = normalize_header(key_with_idx) if normalize else key_with_idx
+            value = get_csv_value(row, ctx.header_map, nk, trim_vals)
+
+            top = a1_topleft(addr)
+            col, r = a1_parse(top)
+            rel = r - ctx.block.start_row
+            new_row = ctx.block.start_row + base_offset_rows + rel
+
+            if normalize_header(base_key) == normalize_header("NOMBRES Y APELLIDOS") and ":" in addr:
+                start, end = addr.split(":", 1)
+                start_col = column_index_from_string(a1_parse(start)[0])
+                end_col = column_index_from_string(a1_parse(end)[0])
+                first, second, sur1, sur2 = split_full_name_spanish(value or "")
+                pieces = [first, second, sur1, sur2]
+                for offs, c in enumerate(range(start_col, min(start_col + 4, end_col + 1))):
+                    coord = f"{get_column_letter(c)}{new_row}"
+                    write_cell_excel(ws, coord, pieces[offs] if offs < len(pieces) else None)
+            elif normalize_header(base_key) == normalize_header("PARENTESCO"):
+                new_addr = a1_with_row(top, new_row)
+                write_cell_excel(ws, new_addr, normalize_parentesco_familiar(value))
+            elif normalize_header(base_key) == normalize_header("TIPO DOC"):
+                new_addr = a1_with_row(top, new_row)
+                write_cell_excel(ws, new_addr, normalize_tipo_doc(value))
+            elif normalize_header(base_key) == normalize_header("SEGURIDAD SOCIAL"):
+                new_addr = a1_with_row(top, new_row)
+                write_cell_excel(ws, new_addr, normalize_seguridad_social_familiar(value))
+            else:
+                new_addr = a1_with_row(top, new_row)
+                write_cell_excel(ws, new_addr, value)
+
+
+def fill_single_sheet_excel_com(ctx: Context, template_path: str, sheet_name: str, out_path: str):
+    app = _get_excel_app()
+    try:
+        tpl = os.path.abspath(template_path)
+        out_abs = os.path.abspath(out_path)
+        wb = app.Workbooks.Open(tpl)
+        # Guardar como nueva copia para no tocar el template
+        wb.SaveAs(out_abs)
+        ws = wb.Worksheets(sheet_name)
+
+        step = ctx.block.height + ctx.block.gap
+        for pos, (_, row) in enumerate(ctx.df.iterrows()):
+            offset = pos * step
+            write_mappings_row_excel(ws, ctx, row, offset)
+            write_familiares_excel(ws, ctx, row, offset)
+
+        wb.Save()
+        wb.Close(SaveChanges=True)
+    finally:
+        app.Quit()
+
+
+def fill_per_file_excel_com(ctx: Context, template_path: str, sheet_name: str, output_dir: str):
+    for idx, row in ctx.df.iterrows():
+        app = _get_excel_app()
+        try:
+            tpl = os.path.abspath(template_path)
+            filename_tpl = ctx.cfg.get("filename_template", "salida_{row_index}.xlsx")
+            normalize = ctx.cfg.get("normalize_headers", True)
+            nombres_key = normalize_header("NOMBRES DEL POSTULANTE ") if normalize else "NOMBRES DEL POSTULANTE "
+            apellidos_key = normalize_header("APELLIDOS DEL POSTULANTE") if normalize else "APELLIDOS DEL POSTULANTE"
+            nombres = get_csv_value(row, ctx.header_map, nombres_key, ctx.cfg.get("trim_values", True)) or "sin_nombres"
+            apellidos = get_csv_value(row, ctx.header_map, apellidos_key, ctx.cfg.get("trim_values", True)) or "sin_apellidos"
+            safe = lambda s: re.sub(r"[^A-Za-z0-9_\-]+", "_", str(s).strip())
+            file_name = filename_tpl.format(
+                row_index=idx + 1,
+                nombres_del_postulante=safe(nombres),
+                apellidos_del_postulante=safe(apellidos),
+            )
+            out_abs = os.path.abspath(os.path.join(output_dir, file_name))
+            wb = app.Workbooks.Open(tpl)
+            wb.SaveAs(out_abs)
+            ws = wb.Worksheets(sheet_name)
+            offset = 0
+            write_mappings_row_excel(ws, ctx, row, offset)
+            write_familiares_excel(ws, ctx, row, offset)
+            wb.Save()
+            wb.Close(SaveChanges=True)
+        finally:
+            app.Quit()
+
+
 def main():
     parser = argparse.ArgumentParser(description="Llena formato.xlsx desde respuestas.csv usando config.json")
     parser.add_argument("--config", default="config.json", help="Ruta a config.json")
@@ -516,6 +692,7 @@ def main():
     parser.add_argument("--mode", choices=["single", "files"], default="single", help="Modo de salida: single=un archivo con todos; files=un archivo por fila")
     parser.add_argument("--output", default=None, help="Nombre del archivo de salida en modo single (opcional)")
     parser.add_argument("--limit", type=int, default=None, help="Número máximo de filas del CSV a procesar (para pruebas)")
+    parser.add_argument("--engine", choices=["openpyxl", "excel"], default=None, help="Motor de escritura: openpyxl (rápido) o excel (preserva validaciones)")
     args = parser.parse_args()
 
     ctx = prepare_context(args.config, args.csv)
@@ -532,16 +709,28 @@ def main():
     output_dir = ctx.cfg.get("output_dir", "salidas")
     ensure_output_dir(output_dir)
 
-    if args.mode == "single":
-        wb = open_template(template_path)
-        wb = fill_single_sheet(ctx, wb, sheet_name)
-        base_out = args.output or "salida_formato.xlsx"
-        out_path = os.path.join(output_dir, base_out)
-        final_path = _save_wb_safely(wb, out_path)
-        print(f"Archivo generado: {final_path}")
+    engine = args.engine or ctx.cfg.get("engine", "openpyxl")
+
+    if engine == "excel":
+        if args.mode == "single":
+            base_out = args.output or "salida_formato.xlsx"
+            out_path = os.path.join(output_dir, base_out)
+            fill_single_sheet_excel_com(ctx, template_path, sheet_name, out_path)
+            print(f"Archivo generado: {out_path}")
+        else:
+            fill_per_file_excel_com(ctx, template_path, sheet_name, output_dir)
+            print(f"Archivos generados en: {output_dir}")
     else:
-        fill_per_file(ctx, template_path, sheet_name, output_dir)
-        print(f"Archivos generados en: {output_dir}")
+        if args.mode == "single":
+            wb = open_template(template_path)
+            wb = fill_single_sheet(ctx, wb, sheet_name)
+            base_out = args.output or "salida_formato.xlsx"
+            out_path = os.path.join(output_dir, base_out)
+            final_path = _save_wb_safely(wb, out_path)
+            print(f"Archivo generado: {final_path}")
+        else:
+            fill_per_file(ctx, template_path, sheet_name, output_dir)
+            print(f"Archivos generados en: {output_dir}")
 
 
 if __name__ == "__main__":
