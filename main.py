@@ -2,6 +2,7 @@ import argparse
 import json
 import os
 import re
+import unicodedata
 from dataclasses import dataclass
 from typing import Dict, List, Tuple, Any
 
@@ -250,6 +251,34 @@ def normalize_tipo_doc(val: Any) -> Any:
     return "OTRA"
 
 
+# ------------------------- Normalización de seguridad social (familiares) -------------------------
+
+def _strip_accents(s: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFD", s) if unicodedata.category(c) != 'Mn')
+
+
+def normalize_seguridad_social_familiar(val: Any) -> str:
+    """Devuelve 'SI' solo si el valor es exactamente '1 Régimen Subsidiado (Sisbén)'; en otro caso 'NO'."""
+    if val is None:
+        return "NO"
+    s = str(val).strip()
+    return "SI" if s == "1 Régimen Subsidiado (Sisbén)" else "NO"
+
+
+# ------------------------- Normalización de SISBÉN (postulante) -------------------------
+
+def normalize_sisben_postulante(val: Any) -> Any:
+    """Convierte 'NO SABE' a 'NO'. Deja 'SI' como 'SI'. Otros valores se devuelven tal cual salvo trim."""
+    if val is None:
+        return None
+    s = str(val).strip()
+    if s.upper() == "NO SABE":
+        return "NO"
+    if s.upper() == "SI":
+        return "SI"
+    return s
+
+
 def write_mappings_row(ws, ctx: Context, row: pd.Series, base_offset_rows: int):
     mappings: Dict[str, str] = ctx.cfg.get("mappings", {})
     for key_original, addr in mappings.items():
@@ -261,6 +290,9 @@ def write_mappings_row(ws, ctx: Context, row: pd.Series, base_offset_rows: int):
         # Valor por defecto para parentesco del entrevistado si viene vacío
         if value is None and nk == normalize_header("PARENTESCO"):
             value = "POSTULANTE"
+        # Normalizar campo de SISBÉN del postulante: NO SABE -> NO
+        if normalize_header(key_original) == normalize_header("¿SU HOGAR ESTA INSCRITO EN EL SISBÉN?"):
+            value = normalize_sisben_postulante(value)
         # Desplazar fila
         top = a1_topleft(addr)
         col, r = a1_parse(top)
@@ -360,6 +392,10 @@ def write_familiares(ws, ctx: Context, row: pd.Series, base_offset_rows: int):
                 # Normalizar tipo de documento de familiares
                 new_addr = a1_with_row(top, new_row)
                 write_cell(ws, new_addr, normalize_tipo_doc(value))
+            elif normalize_header(base_key) == normalize_header("SEGURIDAD SOCIAL"):
+                # Normalizar seguridad social de familiares a SI/NO
+                new_addr = a1_with_row(top, new_row)
+                write_cell(ws, new_addr, normalize_seguridad_social_familiar(value))
             else:
                 new_addr = a1_with_row(top, new_row)
                 write_cell(ws, new_addr, value)
