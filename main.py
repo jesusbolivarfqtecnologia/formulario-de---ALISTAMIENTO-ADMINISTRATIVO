@@ -279,6 +279,20 @@ def normalize_sisben_postulante(val: Any) -> Any:
     return s
 
 
+# ------------------------- Normalización de parentesco (familiares) -------------------------
+
+def normalize_parentesco_familiar(val: Any) -> str:
+    """Devuelve 'CONYUGUE' si el valor contiene alguna variante de 'cónyuge' (sin acentos y case-insensitive),
+    en otro caso 'FAMILIAR'."""
+    if val is None:
+        return "FAMILIAR"
+    s = str(val).strip()
+    if s == "":
+        return "FAMILIAR"
+    base = _strip_accents(s).lower()
+    return "CONYUGUE" if "conyug" in base else "FAMILIAR"
+
+
 def write_mappings_row(ws, ctx: Context, row: pd.Series, base_offset_rows: int):
     mappings: Dict[str, str] = ctx.cfg.get("mappings", {})
     for key_original, addr in mappings.items():
@@ -388,6 +402,10 @@ def write_familiares(ws, ctx: Context, row: pd.Series, base_offset_rows: int):
                 for offs, c in enumerate(range(start_col, min(start_col + 4, end_col + 1))):
                     coord = f"{get_column_letter(c)}{new_row}"
                     write_cell(ws, coord, pieces[offs] if offs < len(pieces) else None)
+            elif normalize_header(base_key) == normalize_header("PARENTESCO"):
+                # Normalizar parentesco de familiares
+                new_addr = a1_with_row(top, new_row)
+                write_cell(ws, new_addr, normalize_parentesco_familiar(value))
             elif normalize_header(base_key) == normalize_header("TIPO DOC"):
                 # Normalizar tipo de documento de familiares
                 new_addr = a1_with_row(top, new_row)
